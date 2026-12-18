@@ -50,6 +50,8 @@ export interface ChartDoc {
   settings: ChartSettings;
   /** Strickmodus: aktuelle Reihe (1-basiert), 0 = noch nicht begonnen */
   progressRow: number;
+  /** Zeitpunkt der letzten Änderung von progressRow (ms); fehlt bei älteren Mustern */
+  progressAt?: number;
   notes: string;
 }
 
@@ -61,7 +63,12 @@ export interface ChartMeta {
   height: number;
   colorCount: number;
   createdAt: number;
+  /** Zuletzt bearbeitet oder gestrickt (für Sortierung und Anzeige) */
   updatedAt: number;
+  /** updatedAt des Musters (nur Inhalt); fehlt bei älteren Einträgen */
+  contentAt?: number;
+  /** progressAt des Musters; fehlt bei älteren Einträgen */
+  progressAt?: number;
   /** Vorschaubild als PNG-Data-URL */
   thumbnail: string;
 }

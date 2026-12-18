@@ -709,6 +709,116 @@ dialog.dialog-wide {
   font-size: 13.5px;
   color: var(--text-muted);
 }
+/* ---------- Konto & Synchronisierung ---------- */
+
+.account-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+}
+.account-btn:hover {
+  background: var(--surface-2);
+}
+.avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary-soft-text);
+  font-weight: 700;
+  font-size: 15px;
+  object-fit: cover;
+  flex: none;
+}
+.account-sync {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--success);
+}
+.sync-offline .account-sync,
+.account-status.sync-offline {
+  color: var(--text-muted);
+}
+.sync-error .account-sync,
+.account-status.sync-error {
+  color: var(--danger);
+}
+.account-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  min-width: 0;
+}
+.account-head > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.account-head strong,
+.account-head span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 220px;
+}
+.account-head span {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.account-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px 10px 8px;
+  font-size: 13px;
+  color: var(--success);
+  max-width: 280px;
+}
+.account-status svg {
+  flex: none;
+  margin-top: 1px;
+}
+.account-status span {
+  color: var(--text-muted);
+}
+.btn-attention {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.spin {
+  animation: spin 1s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
+}
+
 .home-hero {
   display: grid;
   grid-template-columns: 1fr 1fr;

@@ -1,0 +1,12 @@
+node_modules
+dist
+dev-dist
+data
+coverage
+test-results
+playwright-report
+.git
+.github
+docs
+*.local
+*.db

@@ -1,12 +1,27 @@
 import type { EditorActions } from './store';
+import type { ChartDoc, ChartGrid } from '../model/types';
 import { saveDoc } from '../storage/charts';
 
-/** Speichert Änderungen automatisch (entprellt) in IndexedDB. */
+/** Teile des Dokuments, deren Änderung als Inhaltsänderung zählt (nicht der Strickfortschritt). */
+function sameContent(a: ChartDoc, b: ChartDoc): boolean {
+  return a.name === b.name && a.notes === b.notes && a.settings === b.settings;
+}
+
+/**
+ * Speichert Änderungen automatisch (entprellt) in IndexedDB.
+ * `updatedAt` wird nur bei Änderungen am Inhalt neu gesetzt, nicht beim Weiterstricken –
+ * so lassen sich Inhalt und Fortschritt getrennt synchronisieren.
+ */
 export function startAutosave(actions: EditorActions): () => void {
   const store = actions.store;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let saving = false;
   let pending = false;
+
+  // Zuletzt gespeicherter Inhalt
+  let lastGrid: ChartGrid = store.getState().committed;
+  let lastDoc: ChartDoc = store.getState().doc;
+  let lastUpdatedAt = lastDoc.updatedAt;
 
   const run = async () => {
     timer = null;
@@ -17,10 +32,15 @@ export function startAutosave(actions: EditorActions): () => void {
     const s = store.getState();
     const savedCommitted = s.committed;
     const savedDoc = s.doc;
+    const contentChanged = savedCommitted !== lastGrid || !sameContent(savedDoc, lastDoc);
+    const updatedAt = contentChanged ? Math.max(Date.now(), lastUpdatedAt + 1) : lastUpdatedAt;
     saving = true;
     store.setState({ saveState: 'saving' });
     try {
-      await saveDoc({ ...savedDoc, grid: savedCommitted, updatedAt: Date.now() });
+      await saveDoc({ ...savedDoc, grid: savedCommitted, updatedAt });
+      lastGrid = savedCommitted;
+      lastDoc = savedDoc;
+      lastUpdatedAt = updatedAt;
       const now = store.getState();
       if (now.committed === savedCommitted && now.doc === savedDoc) store.setState({ saveState: 'saved' });
       else {
@@ -55,7 +75,18 @@ export function startAutosave(actions: EditorActions): () => void {
   };
 
   const unsub = store.subscribe((s, p) => {
-    if (s.committed !== p.committed || s.doc !== p.doc) schedule();
+    if (s.committed === p.committed && s.doc === p.doc) return;
+    if (actions.applyingRemote) {
+      // Stand eines anderen Geräts: ist schon gespeichert. Neuer Inhalt (nur bei sauberem Editor möglich)
+      // gilt ab jetzt als Ausgangspunkt; ein übernommener Fortschritt ändert am Inhalt nichts.
+      if (s.committed !== p.committed || !sameContent(s.doc, p.doc) || s.doc.updatedAt !== p.doc.updatedAt) {
+        lastGrid = s.committed;
+        lastDoc = s.doc;
+        lastUpdatedAt = s.doc.updatedAt;
+      }
+      return;
+    }
+    schedule();
   });
   const onVisibility = () => {
     if (document.visibilityState === 'hidden') flush();

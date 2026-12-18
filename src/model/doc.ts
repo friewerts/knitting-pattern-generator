@@ -35,6 +35,7 @@ export function createDoc(opts: {
     grid,
     settings: { ...DEFAULT_SETTINGS, ...opts.settings },
     progressRow: 0,
+    progressAt: 0,
     notes: '',
   };
 }
@@ -98,6 +99,7 @@ export interface SerializedChart {
   symbols: string;
   settings: ChartSettings;
   progressRow: number;
+  progressAt?: number;
   notes: string;
 }
 
@@ -123,6 +125,7 @@ export function serializeDoc(doc: ChartDoc): SerializedChart {
     symbols: encodeRLE(doc.grid.symbols),
     settings: doc.settings,
     progressRow: doc.progressRow,
+    progressAt: doc.progressAt ?? 0,
     notes: doc.notes,
   };
 }
@@ -175,7 +178,8 @@ export function deserializeDoc(raw: unknown): ChartDoc {
   return {
     format: 'maschenwerk-chart',
     version: 1,
-    id: typeof o.id === 'string' && o.id ? o.id : newId(),
+    // IDs aus Dateien nur übernehmen, wenn sie unauffällig sind (werden auch für die Synchronisierung verwendet)
+    id: typeof o.id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(o.id) ? o.id : newId(),
     name: typeof o.name === 'string' && o.name.trim() ? o.name.slice(0, 120) : 'Muster',
     createdAt: num(o.createdAt, now, 0, Number.MAX_SAFE_INTEGER),
     updatedAt: num(o.updatedAt, now, 0, Number.MAX_SAFE_INTEGER),
@@ -183,6 +187,7 @@ export function deserializeDoc(raw: unknown): ChartDoc {
     settings: sanitizeSettings(o.settings),
     // height + 1 = „alle Reihen gestrickt“
     progressRow: Math.round(num(o.progressRow, 0, 0, height + 1)),
+    progressAt: num(o.progressAt, 0, 0, Number.MAX_SAFE_INTEGER),
     notes: typeof o.notes === 'string' ? o.notes.slice(0, 20000) : '',
   };
 }

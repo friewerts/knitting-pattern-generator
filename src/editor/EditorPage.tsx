@@ -30,7 +30,8 @@ import { getStore } from '../storage/db';
 import { flushPendingSaves } from '../storage/charts';
 import { repairSymbols } from '../model/grid';
 import { navigate } from '../router';
-import { useLang, useT, type TFunction } from '../i18n';
+import { translate, useLang, useT, type MessageKey, type TFunction } from '../i18n';
+import { registerOpenChart } from '../sync/openChart';
 import { toast } from '../state/app';
 import { createEditorStore, EditorActions, type SidePanel as Panel, type ToolId } from './store';
 import { EditorContext, useEd, useEditor, type EditorContextValue } from './context';
@@ -58,6 +59,7 @@ export default function EditorPage({ id }: { id: string }) {
   useEffect(() => {
     let cancelled = false;
     let stop: (() => void) | null = null;
+    let unregister: (() => void) | null = null;
     let current: EditorActions | null = null;
     void (async () => {
       // Erst laufende Speichervorgänge abschließen, sonst könnte ein veralteter Stand geladen werden
@@ -74,10 +76,31 @@ export default function EditorPage({ id }: { id: string }) {
       const actions = new EditorActions(es);
       current = actions;
       stop = startAutosave(actions);
+      // Änderungen von anderen Geräten (Synchronisierung) in den offenen Editor übernehmen
+      const tr = (key: MessageKey, params?: Record<string, string>) => translate(useLang.getState().lang, key, params);
+      unregister = registerOpenChart(id, {
+        applyRemote(remote) {
+          if (!actions.isClean()) return false;
+          actions.applyRemote(remote);
+          toast(tr('sync.remoteUpdate'));
+          return true;
+        },
+        applyProgress(row, at) {
+          if ((actions.state.doc.progressAt ?? 0) >= at) return;
+          actions.applyRemoteProgress(row, at);
+        },
+        remoteDeleted() {
+          if (!actions.isClean()) return false;
+          toast(tr('sync.remoteDeleted', { name: actions.state.doc.name }));
+          navigate('/');
+          return true;
+        },
+      });
       setState({ status: 'ready', ctx: { store: es, actions, controller: { current: null } } });
     })();
     return () => {
       cancelled = true;
+      unregister?.();
       // Noch nicht platzierten Ausschnitt übernehmen, damit nichts verloren geht
       current?.commitFloating();
       stop?.();

@@ -3,7 +3,7 @@ import { Download, FileUp, Grid3x3, ImagePlus, Info, MoreVertical, Pencil, Copy,
 import type { ChartMeta } from '../model/types';
 import { backupFile, parseChartFile, safeFileName, serializeDoc } from '../model/doc';
 import { duplicateDoc, getStore } from '../storage/db';
-import { flushPendingSaves, saveDoc } from '../storage/charts';
+import { flushPendingSaves, removeDoc, saveDoc } from '../storage/charts';
 import { downloadJson, pickFile } from '../export/download';
 import { navigate } from '../router';
 import { formatDate, useLang, useT } from '../i18n';
@@ -12,6 +12,8 @@ import { Menu, MenuItem } from '../ui/Menu';
 import { ConfirmDialog, PromptDialog } from '../ui/Prompts';
 import { Segmented } from '../ui/Controls';
 import { NewChartDialog } from './NewChartDialog';
+import { AccountButton } from './AccountButton';
+import { useAccount } from '../sync/account';
 import { ImportDialog } from '../import/ImportDialog';
 
 function imageFromDataTransfer(dt: DataTransfer | null): File | null {
@@ -36,6 +38,10 @@ export function HomePage() {
   const [dragging, setDragging] = useState(false);
   const [renameTarget, setRenameTarget] = useState<ChartMeta | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ChartMeta | null>(null);
+  const accountStatus = useAccount((s) => s.status);
+  // Erhöht sich, wenn die Synchronisierung Muster geändert hat
+  const syncRevision = useAccount((s) => s.revision);
+  const signedIn = accountStatus === 'signed-in';
 
   const refresh = useCallback(async () => {
     // Vom Editor ggf. noch laufende Speichervorgänge abwarten (aktuelle Namen und Vorschaubilder)
@@ -47,7 +53,7 @@ export function HomePage() {
 
   useEffect(() => {
     void refresh();
-  }, [refresh]);
+  }, [refresh, syncRevision]);
 
   const openImport = useCallback((file: File | null) => {
     setImportFile(file);
@@ -169,7 +175,7 @@ export function HomePage() {
   async function onDelete(m: ChartMeta) {
     const store = await getStore();
     const doc = await store.get(m.id);
-    await store.remove(m.id);
+    await removeDoc(m.id);
     await refresh();
     toast(t('home.deleted', { name: m.name }), {
       action: doc
@@ -199,6 +205,7 @@ export function HomePage() {
             <span className="desktop-only">{t('home.install')}</span>
           </button>
         )}
+        <AccountButton />
       </header>
 
       <section className="home-hero" aria-label={t('app.tagline')}>
@@ -294,14 +301,14 @@ export function HomePage() {
         {storeTemp || persistent === false ? (
           <p className={`notice ${storeTemp ? 'warning' : ''}`}>
             <Info size={17} />
-            <span>{storeTemp ? t('home.storageTemp') : t('home.storageNote')}</span>
+            <span>{storeTemp ? t('home.storageTemp') : signedIn ? t('home.syncNote') : t('home.storageNote')}</span>
           </p>
         ) : (
           charts &&
           charts.length > 0 && (
             <p className="notice">
               <Info size={17} />
-              <span>{t('home.storageNote')}</span>
+              <span>{signedIn ? t('home.syncNote') : t('home.storageNote')}</span>
             </p>
           )
         )}
@@ -309,7 +316,7 @@ export function HomePage() {
 
       <footer className="home-footer">
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-          <WifiOff size={15} /> {t('home.offline')}
+          <WifiOff size={15} /> {accountStatus === 'unavailable' ? t('home.offline') : t('home.offlineSync')}
         </span>
         <Segmented
           ariaLabel={t('common.language')}

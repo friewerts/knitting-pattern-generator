@@ -1,0 +1,49 @@
+# Maschenwerk als Docker-Swarm-Stack (App + Sync-Server in einem Dienst)
+#
+#   export LOGTO_ENDPOINT=https://<deine-logto-adresse>
+#   export LOGTO_APP_ID=<App-ID der Single-Page-App in Logto>
+#   docker stack deploy -c deploy/stack.yml maschenwerk
+#
+# Die Traefik-Labels sind ein Beispiel – an den eigenen Reverse-Proxy anpassen.
+
+services:
+  app:
+    image: ghcr.io/friewerts/knitting-pattern-generator:${MASCHENWERK_TAG:-latest}
+    environment:
+      LOGTO_ENDPOINT: ${LOGTO_ENDPOINT:?LOGTO_ENDPOINT fehlt}
+      LOGTO_APP_ID: ${LOGTO_APP_ID:?LOGTO_APP_ID fehlt}
+      # Muss exakt dem API-Ressourcen-Indikator in Logto entsprechen
+      LOGTO_API_RESOURCE: ${LOGTO_API_RESOURCE:-https://maschenwerk.fredie.io/api}
+      # Optional, falls Logto im Swarm intern erreichbar ist (spart den Umweg über die öffentliche Adresse):
+      # LOGTO_JWKS_URL: http://logto:3001/oidc/jwks
+    volumes:
+      - data:/data
+    networks:
+      - proxy
+    deploy:
+      # SQLite: genau eine Instanz, beim Update erst die alte stoppen
+      replicas: 1
+      update_config:
+        order: stop-first
+        failure_action: rollback
+      restart_policy:
+        condition: any
+        delay: 5s
+      # Das Volume liegt lokal auf einem Knoten – bei mehreren Knoten den Dienst dort festhalten:
+      # placement:
+      #   constraints:
+      #     - node.hostname == <knoten>
+      labels:
+        - traefik.enable=true
+        - traefik.http.routers.maschenwerk.rule=Host(`maschenwerk.fredie.io`)
+        - traefik.http.routers.maschenwerk.entrypoints=websecure
+        - traefik.http.routers.maschenwerk.tls.certresolver=${CERT_RESOLVER:-letsencrypt}
+        - traefik.http.services.maschenwerk.loadbalancer.server.port=8080
+
+volumes:
+  data:
+
+networks:
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK:-traefik-public}

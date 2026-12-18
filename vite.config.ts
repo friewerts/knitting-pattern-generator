@@ -38,11 +38,17 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'],
         cleanupOutdatedCaches: true,
         navigateFallback: 'index.html',
+        // Server-Schnittstelle nie aus dem Cache bedienen
+        navigateFallbackDenylist: [/\/api\//],
       },
     }),
   ],
   worker: {
     format: 'es',
+  },
+  server: {
+    // Entwicklung mit Login/Sync: Server separat starten und API_PROXY=http://localhost:8080 setzen
+    proxy: process.env.API_PROXY ? { '/api': process.env.API_PROXY } : undefined,
   },
   build: {
     target: 'es2022',

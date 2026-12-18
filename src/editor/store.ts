@@ -257,12 +257,62 @@ export class EditorActions {
 
   updateDoc(partial: Partial<Pick<ChartDoc, 'name' | 'notes' | 'progressRow'>>) {
     const s = this.state;
-    this.set({ doc: { ...s.doc, ...partial }, saveState: 'dirty' });
+    const doc = { ...s.doc, ...partial };
+    // Fortschritt hat einen eigenen Zeitstempel, damit er unabhängig vom Inhalt synchronisiert werden kann
+    if (partial.progressRow !== undefined && partial.progressRow !== s.doc.progressRow) doc.progressAt = Date.now();
+    this.set({ doc, saveState: 'dirty' });
   }
 
   updateSettings(partial: Partial<ChartSettings>) {
     const s = this.state;
     this.set({ doc: { ...s.doc, settings: { ...s.doc.settings, ...partial } }, saveState: 'dirty', version: s.version + 1 });
+  }
+
+  // ----- Änderungen von anderen Geräten (bereits gespeichert, daher kein Autosave) -----
+
+  /** true, während ein Stand von einem anderen Gerät übernommen wird */
+  applyingRemote = false;
+
+  /** Darf ein Stand von einem anderen Gerät übernommen werden, ohne eigene Änderungen zu verlieren? */
+  isClean(): boolean {
+    const s = this.state;
+    return s.saveState === 'saved' && !s.stroking && !s.floating;
+  }
+
+  applyRemote(doc: ChartDoc) {
+    const s = this.state;
+    const grid = doc.grid;
+    const gridChanged = !sameGrid(grid, s.committed);
+    this.applyingRemote = true;
+    try {
+      this.set({
+        doc: { ...doc, grid },
+        ...(gridChanged
+          ? {
+              grid,
+              committed: grid,
+              // Übernahme lässt sich rückgängig machen
+              past: trimHistory([...s.past, s.committed]),
+              future: [],
+              activeColor: Math.min(s.activeColor, grid.palette.length - 1),
+              selection: s.selection ? clampRect(s.selection, grid) : null,
+            }
+          : {}),
+        version: s.version + 1,
+      });
+    } finally {
+      this.applyingRemote = false;
+    }
+  }
+
+  applyRemoteProgress(progressRow: number, progressAt: number) {
+    const s = this.state;
+    this.applyingRemote = true;
+    try {
+      this.set({ doc: { ...s.doc, progressRow, progressAt } });
+    } finally {
+      this.applyingRemote = false;
+    }
   }
 
   /** Aktuelles Dokument inkl. Raster zum Speichern. */

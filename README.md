@@ -6,8 +6,10 @@ Legende und schriftlicher Anleitung. Bilder lassen sich automatisch auf ein konf
 
 **Live:** https://maschenwerk.fredie.io
 
-Die App läuft **komplett im Browser**, braucht **kein Backend und kein Konto** und funktioniert nach dem ersten Aufruf auch **offline**.
-Muster werden lokal im Browser (IndexedDB) gespeichert und können als Datei gesichert und weitergegeben werden.
+Die App läuft **im Browser** und funktioniert nach dem ersten Aufruf auch **offline**. Muster werden lokal im Browser
+(IndexedDB) gespeichert und können als Datei gesichert und weitergegeben werden. **Optional** kann man sich über
+[Logto](https://logto.io) anmelden – dann werden Muster und Strickfortschritt über alle Geräte synchronisiert.
+Ohne Anmeldung funktioniert alles wie bisher.
 
 ![Bild umwandeln mit Gestrickt-Vorschau](docs/screenshot-import.jpg)
 
@@ -51,6 +53,16 @@ Muster werden lokal im Browser (IndexedDB) gespeichert und können als Datei ges
 - Drucken / PDF: Raster wird mit wählbarer Kästchengröße auf A4-Seiten verteilt, mit Legende und Anleitung
 - Anleitung als Textdatei
 
+**Konto & Synchronisierung (optional)**
+- Anmelden über die eigene Logto-Instanz; ohne Anmeldung bleibt alles lokal
+- Muster, Änderungen, Löschungen und der Strickfortschritt erscheinen auf allen angemeldeten Geräten –
+  auch in einem gerade geöffneten Muster (z. B. am Handy stricken, am Rechner mitlesen)
+- Offline weiterarbeiten: Änderungen werden hochgeladen, sobald wieder Netz da ist
+- Strickfortschritt wird getrennt vom Inhalt abgeglichen (der neuere Stand gewinnt), daher keine Konflikte beim Stricken
+- Wurde dasselbe Muster auf zwei Geräten gleichzeitig bearbeitet, bleibt die neuere Fassung und die andere wird als
+  Kopie „(Konflikt)“ gesichert – es geht nichts verloren
+- Beim Abmelden wahlweise auch die Muster vom Gerät entfernen (z. B. auf fremden Geräten)
+
 **PWA**
 - Installierbar auf Handy, Tablet und Desktop, offline nutzbar, Hinweis bei neuer Version
 - Hell-/Dunkelmodus, Deutsch und Englisch, Bedienung per Maus, Touch und Stift
@@ -65,14 +77,25 @@ Voraussetzung: Node.js 22 oder neuer.
 
 ```bash
 npm install
-npm run dev          # Entwicklungsserver auf http://localhost:5173
-npm test             # Unit-Tests (Vitest)
-npm run test:e2e     # End-to-End-Tests (Playwright; Chromium ggf. mit "npx playwright install chromium" installieren)
-npm run typecheck    # TypeScript-Prüfung
+npm run dev          # Entwicklungsserver auf http://localhost:5173 (ohne Login)
+npm test             # Unit-Tests (Vitest), inkl. Sync-Server und Abgleich zwischen zwei Geräten
+npm run test:e2e     # End-to-End-Tests (Playwright) gegen den echten Server und einen Test-Login-Dienst
+npm run typecheck    # TypeScript-Prüfung (App und Server)
 npm run build        # Produktions-Build nach dist/
-npm run preview      # Build lokal ansehen (inkl. Service Worker)
+npm start            # Server: liefert dist/ aus und stellt die Sync-API bereit (Port 8080)
 npm run icons        # App-Icons neu erzeugen (scripts/generate-icons.mjs)
 ```
+
+Login und Synchronisierung lokal ausprobieren (Test-Login-Dienst statt Logto, beliebiger Benutzername):
+
+```bash
+node e2e/mock-oidc.ts &   # Test-Login auf http://localhost:4180
+npm run build
+PORT=8080 LOGTO_ENDPOINT=http://localhost:4180 LOGTO_APP_ID=dev LOGTO_API_RESOURCE=http://localhost:8080/api npm start
+```
+
+Der Server braucht Node.js 22.18 oder neuer (TypeScript wird direkt ausgeführt, Datenbank über das eingebaute `node:sqlite`).
+Für `npm run dev` mit Login den Server wie oben starten und `API_PROXY=http://localhost:8080 npm run dev` verwenden.
 
 ### Projektstruktur
 
@@ -84,39 +107,82 @@ src/
   editor/       Editor: Zustand mit Rückgängig, Canvas-Steuerung (Werkzeuge, Gesten), Panels, Dialoge
   import/       Dialog „Bild umwandeln“ mit Zuschneiden und Vorschau
   export/       PNG, Druckansicht, Downloads
-  storage/      IndexedDB-Speicher mit Fallback
-  pages/        Startseite, „Neues Muster“
+  storage/      IndexedDB-Speicher mit Fallback, Synchronisierungsstand je Muster
+  sync/         Login (Logto, wird erst bei Bedarf geladen), Abgleich mit dem Server, Konto-Zustand
+  pages/        Startseite, „Neues Muster“, Konto-Menü
   i18n/         Texte (Deutsch/Englisch)
+server/         Node-Server: liefert die App aus, Sync-API mit Logto-Token-Prüfung, SQLite-Speicher
+deploy/         Docker-Swarm-Stack
 tests/          Unit-Tests
-e2e/            Playwright-Tests
+e2e/            Playwright-Tests und Test-Login-Dienst (mock-oidc.ts)
 ```
 
-## Veröffentlichen (GitHub Pages, maschenwerk.fredie.io)
+### Wie die Synchronisierung funktioniert
 
-Die App ist eine rein statische Website (`dist/`). Der Workflow `.github/workflows/deploy.yml` prüft bei jedem Push auf
-`main` Typen und Tests, baut die App und veröffentlicht sie auf GitHub Pages. Pull Requests werden nur gebaut und getestet.
+- Die App bleibt „offline zuerst“: Alles wird zuerst lokal gespeichert, der Abgleich läuft im Hintergrund
+  (beim Start, kurz nach Änderungen, alle 30 Sekunden bei geöffneter App, beim Wiederherstellen der Verbindung).
+- Der Server vergibt je Änderung eine fortlaufende Nummer; Geräte holen nur ab, was seit ihrem letzten Abruf neu ist,
+  und eigene Uploads nicht noch einmal.
+- Inhalt und Strickfortschritt haben getrennte Zeitstempel. Inhalt wird mit Versionsprüfung hochgeladen
+  (bei gleichzeitiger Änderung: neuere Fassung behalten, andere als Kopie), der Fortschritt nach „neuester gewinnt“.
+- Die API prüft das Logto-Zugriffstoken (JWT, Signatur über die JWKS von Logto, Aussteller und API-Ressource) und
+  trennt die Daten strikt nach Benutzer-ID (`sub`).
 
-Einmalige Einrichtung für die Domain **maschenwerk.fredie.io**:
+## Veröffentlichen (Docker Swarm, maschenwerk.fredie.io)
 
-1. *(Empfohlen, gegen Domain-Übernahme)* `fredie.io` in den GitHub-Kontoeinstellungen unter
-   *Settings → Pages → Add a domain* verifizieren (TXT-Eintrag beim DNS-Anbieter).
-2. Beim DNS-Anbieter von `fredie.io` einen **CNAME**-Eintrag anlegen:
-   `maschenwerk` → `friewerts.github.io` (ohne Repository-Namen). Keine Wildcard-Einträge verwenden.
-3. Im Repository unter *Settings → Pages*:
-   - *Build and deployment → Source*: **GitHub Actions**
-   - *Custom domain*: `maschenwerk.fredie.io` eintragen und speichern
-   - sobald verfügbar (kann bis zu 24 h dauern) **Enforce HTTPS** aktivieren
-4. Änderungen auf `main` bringen – der Workflow veröffentlicht automatisch.
+App und Sync-Server laufen zusammen in **einem** Container (`Dockerfile`). Der Workflow `.github/workflows/deploy.yml`
+prüft bei jedem Push Typen und Tests und baut das Image; auf `main` (und bei Tags `v*`) wird es als
+`ghcr.io/friewerts/knitting-pattern-generator` veröffentlicht (`latest`, `sha-…`, ggf. Versionsnummer).
+Bei Pull Requests wird das Image nur gebaut.
 
-Eine `CNAME`-Datei ist bei Veröffentlichung per GitHub Actions nicht nötig (sie würde ignoriert); die Domain wird
-ausschließlich in den Pages-Einstellungen hinterlegt.
+### 1. Logto einrichten (einmalig, in der Logto-Konsole)
 
-Soll die App ohne eigene Domain unter `https://<user>.github.io/<repo>/` laufen, im Repository die Variable
-`BASE_PATH` (*Settings → Secrets and variables → Actions → Variables*) auf `/<repo>/` setzen. Lokal entsprechend:
-`BASE_PATH=/<repo>/ npm run build`. Jeder andere Webspace mit HTTPS funktioniert ebenso.
+1. **Anwendung** anlegen, Typ **Single Page App** (z. B. „Maschenwerk“):
+   - *Redirect URI*: `https://maschenwerk.fredie.io/callback`
+   - *Post sign-out redirect URI*: `https://maschenwerk.fredie.io/`
+   - Die **App-ID** notieren → `LOGTO_APP_ID`
+2. **API-Ressource** anlegen (z. B. „Maschenwerk Sync“):
+   - *API identifier*: `https://maschenwerk.fredie.io/api` → `LOGTO_API_RESOURCE` (muss exakt übereinstimmen)
+   - Berechtigungen (Scopes) sind nicht nötig.
+3. Die Adresse der Logto-Instanz (z. B. `https://auth.fredie.io`, ohne `/oidc`) → `LOGTO_ENDPOINT`.
+
+### 2. Stack starten
+
+```bash
+export LOGTO_ENDPOINT=https://<logto-adresse>
+export LOGTO_APP_ID=<app-id>
+# optional: LOGTO_API_RESOURCE, MASCHENWERK_TAG, PROXY_NETWORK (Standard traefik-public), CERT_RESOLVER
+docker stack deploy -c deploy/stack.yml maschenwerk
+```
+
+`deploy/stack.yml` enthält Traefik-Labels für `maschenwerk.fredie.io` als Beispiel – an den eigenen Reverse-Proxy
+anpassen. Der Container lauscht auf Port 8080 und speichert die Datenbank (SQLite) im Volume `/data`; deshalb läuft
+genau eine Instanz. Bei mehreren Swarm-Knoten den Dienst per `placement` an den Knoten mit dem Volume binden.
+Ein Update: neues Image bauen lassen (Push auf `main`), dann `docker service update --image
+ghcr.io/friewerts/knitting-pattern-generator:latest maschenwerk_app` oder den Stack erneut deployen. Ist das Paket in
+GHCR privat, braucht der Swarm Zugangsdaten (`docker login ghcr.io`, Deploy mit `--with-registry-auth`) – oder das
+Paket in den Paket-Einstellungen auf GitHub öffentlich schalten.
+
+DNS: `maschenwerk.fredie.io` muss auf den Swarm (bzw. den Reverse-Proxy) zeigen, nicht mehr auf GitHub Pages.
+
+| Variable | Bedeutung |
+| --- | --- |
+| `LOGTO_ENDPOINT` | Adresse der Logto-Instanz. Ohne die drei `LOGTO_*`-Variablen läuft die App ohne Login. |
+| `LOGTO_APP_ID` | App-ID der Single Page App |
+| `LOGTO_API_RESOURCE` | API-Ressource (Indicator), Standard im Stack `https://maschenwerk.fredie.io/api` |
+| `LOGTO_JWKS_URL` | optional: interne Adresse der Logto-Schlüssel, z. B. `http://logto:3001/oidc/jwks` |
+| `MAX_CHARTS_PER_USER`, `MAX_STORAGE_MB_PER_USER`, `MAX_CHART_MB` | Grenzen je Konto (Standard 2000 Muster, 500 MB, 4 MB je Muster) |
+| `BASE_PATH` | Unterpfad, falls die App nicht im Wurzelpfad liegt (beim Bauen als Build-Argument und im Container gleich setzen) |
+
+Die Datenbank lässt sich im laufenden Betrieb sichern, z. B. mit
+`docker exec <container> node -e "new (require('node:sqlite').DatabaseSync)('/data/maschenwerk.db').exec(\"VACUUM INTO '/data/backup.db'\")"`.
+
+Ohne Server (z. B. reines statisches Hosting von `dist/`) funktioniert die App weiterhin – nur ohne Login.
 
 ## Datenschutz
 
-Alle Bilder und Muster bleiben auf dem eigenen Gerät. Es gibt keine Server-Kommunikation außer dem Laden der App selbst.
+Ohne Anmeldung bleiben alle Bilder und Muster auf dem eigenen Gerät; außer dem Laden der App gibt es keine
+Server-Kommunikation. Mit Anmeldung werden Muster (Raster, Farben, Name, Notizen) und Strickfortschritt auf dem
+eigenen Server gespeichert – getrennt je Konto. Die Bilder, aus denen Muster umgewandelt werden, verlassen das Gerät nie.
 Da Browser lokale Daten unter Umständen löschen (z. B. beim Aufräumen von Website-Daten), bittet die App um dauerhafte
-Speicherung – wichtige Muster sollten trotzdem regelmäßig mit „Alle sichern“ als Datei gesichert werden.
+Speicherung – ohne Konto sollten wichtige Muster trotzdem regelmäßig mit „Alle sichern“ als Datei gesichert werden.
